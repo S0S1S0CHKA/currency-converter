@@ -1,30 +1,32 @@
 {
-  "name": "decky-plugin-template",
-  "version": "0.0.1",
-  "description": "A template to quickly create decky plugins from scratch, based on TypeScript and webpack",
+  "name": "decky-currency-converter",
+  "version": "1.0.0",
+  "description": "Steam store currency converter plugin for Decky Loader",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
     "watch": "rollup -c -w",
+    "package": "node package.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SteamDeckHomebrew/decky-plugin-template.git"
+    "url": "git+https://github.com/S0S1S0CHKA/currency-converter.git"
   },
   "keywords": [
     "decky",
     "plugin",
-    "plugin-template",
+    "currency",
+    "converter",
     "steam-deck",
     "deck"
   ],
-  "author": "You <you@you.tld>",
+  "author": "S0S1S0CHKA",
   "license": "BSD-3-Clause",
   "bugs": {
-    "url": "https://github.com/SteamDeckHomebrew/decky-plugin-template/issues"
+    "url": "https://github.com/S0S1S0CHKA/currency-converter/issues"
   },
-  "homepage": "https://github.com/SteamDeckHomebrew/decky-plugin-template#readme",
+  "homepage": "https://github.com/S0S1S0CHKA/currency-converter#readme",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^4.11.0",

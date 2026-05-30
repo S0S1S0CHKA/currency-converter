@@ -1,11 +1,11 @@
 {
-  "name": "Example Plugin",
-  "author": "John Doe",
+  "name": "Currency Converter",
+  "author": "S0S1S0CHKA",
   "flags": ["debug", "_root"],
-  "api_version": 1,
+  "api_version": 3,
   "publish": {
-    "tags": ["template", "root"],
-    "description": "Decky example plugin.",
+    "tags": ["utility", "store", "currency"],
+    "description": "Конвертер цен в магазине Steam на выбранную валюту по текущему или ручному курсу.",
     "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
   }
 }
