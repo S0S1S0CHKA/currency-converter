@@ -1,7 +1,7 @@
 # Currency Converter для Decky Loader
 
 <p align="center">
-  <img src="assets/preview.png" alt="Currency Converter в магазине Steam" width="700">
+  <img src="https://deckyloader.ru/store/images/currency-converter.png" alt="Currency Converter в магазине Steam" width="700">
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@
 На скриншоте показан пример работы плагина в магазине Steam (регион Индия): игра *Atomic Heart* со скидкой 80% (`₹2,699.00 -> ₹539.00`) мгновенно и красиво пересчитывается в рубли (`2 475 ₽ -> 494 ₽`):
 
 <p align="center">
-  <img src="assets/preview.png" alt="Пример конвертации в магазине" width="750">
+  <img src="https://deckyloader.ru/store/images/currency-converter.png" alt="Пример конвертации в магазине" width="750">
 </p>
 
 ---
