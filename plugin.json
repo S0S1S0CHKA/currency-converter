@@ -1,11 +1,18 @@
 {
   "name": "Currency Converter",
   "author": "S0S1S0CHKA",
-  "flags": ["debug", "_root"],
+  "flags": [
+    "debug",
+    "_root"
+  ],
   "api_version": 3,
   "publish": {
-    "tags": ["utility", "store", "currency"],
+    "tags": [
+      "utility",
+      "store",
+      "currency"
+    ],
     "description": "Конвертер цен в магазине Steam на выбранную валюту по текущему или ручному курсу.",
-    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+    "image": "https://deckyloader.ru/store/images/currency-converter.png"
   }
 }
