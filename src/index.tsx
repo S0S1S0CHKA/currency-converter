@@ -35,23 +35,44 @@ const setSettingsBackend = callable<[settings: Settings], boolean>("set_settings
 // Поддерживаемые символы валют для автоопределения
 const CURRENCY_MAP: { [symbol: string]: string } = {
   "₸": "KZT",
+  "KZT": "KZT",
   "₽": "RUB",
   "руб.": "RUB",
   "руб": "RUB",
+  "RUB": "RUB",
   "$": "USD",
+  "USD": "USD",
   "€": "EUR",
+  "EUR": "EUR",
   "₴": "UAH",
   "грн.": "UAH",
+  "грн": "UAH",
+  "UAH": "UAH",
   "zł": "PLN",
   "PLN": "PLN",
   "TL": "TRY",
   "₺": "TRY",
+  "TRY": "TRY",
   "£": "GBP",
+  "GBP": "GBP",
   "₩": "KRW",
+  "KRW": "KRW",
   "¥": "CNY",
+  "CNY": "CNY",
   "円": "JPY",
+  "JPY": "JPY",
   "AMD": "AMD",
-  "GEL": "GEL"
+  "GEL": "GEL",
+  "₾": "GEL",
+  "₹": "INR",
+  "INR": "INR",
+  "R$": "BRL",
+  "BRL": "BRL",
+  "CAD": "CAD",
+  "C$": "CAD",
+  "AUD": "AUD",
+  "A$": "AUD",
+  "CHF": "CHF"
 };
 
 // Символы валют для отображения
@@ -68,7 +89,12 @@ const SYMBOL_MAP: { [code: string]: string } = {
   "CNY": "¥",
   "JPY": "円",
   "AMD": "драм",
-  "GEL": "₾"
+  "GEL": "₾",
+  "INR": "₹",
+  "BRL": "R$",
+  "CAD": "C$",
+  "AUD": "A$",
+  "CHF": "CHF"
 };
 
 function getCurrencySymbol(code: string): string {
@@ -78,6 +104,44 @@ function getCurrencySymbol(code: string): string {
 // Кэш курсов валют для минимизации сетевых запросов
 const ratesCache: { [pair: string]: number } = {};
 const pendingFetches: { [pair: string]: Promise<number | null> | undefined } = {};
+let allRatesForTarget: { [curr: string]: number } = {};
+let lastRatesFetchTime = 0;
+let lastRatesTarget = "";
+
+/**
+ * Получение всех курсов для целевой валюты за один запрос
+ */
+async function updateRatesForTarget(target: string): Promise<{ [curr: string]: number }> {
+  const now = Date.now();
+  if (lastRatesTarget === target && Object.keys(allRatesForTarget).length > 0 && (now - lastRatesFetchTime < 30 * 60 * 1000)) {
+    return allRatesForTarget;
+  }
+
+  try {
+    const res = await fetch(`https://open.er-api.com/v6/latest/${target}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.result === "success" && data.rates) {
+        const newRates: { [curr: string]: number } = {};
+        for (const [curr, r] of Object.entries(data.rates)) {
+          const rateVal = r as number;
+          if (rateVal > 0) {
+            newRates[curr] = 1 / rateVal;
+            ratesCache[`${curr}_${target}`] = 1 / rateVal;
+          }
+        }
+        newRates[target] = 1.0;
+        allRatesForTarget = newRates;
+        lastRatesFetchTime = now;
+        lastRatesTarget = target;
+        return newRates;
+      }
+    }
+  } catch (e) {
+    console.error("Ошибка обновления курсов валют:", e);
+  }
+  return allRatesForTarget;
+}
 
 // Таймер для отложенного сохранения настроек (дебаунс)
 let saveTimeout: any = null;
@@ -101,6 +165,9 @@ async function fetchRate(source: string, target: string): Promise<number | null>
 
   const fetchPromise = (async () => {
     try {
+      const rates = await updateRatesForTarget(target);
+      if (rates[source]) return rates[source];
+
       const res = await fetch(`https://open.er-api.com/v6/latest/${source}`);
       if (!res.ok) throw new Error("Ошибка сети");
       const data = await res.json();
@@ -147,9 +214,22 @@ function isValidPriceElement(el: HTMLElement): boolean {
   if (
     el.classList.contains("discount_prices") || 
     el.classList.contains("discount_block") || 
-    el.classList.contains("game_purchase_action_bg")
+    el.classList.contains("game_purchase_action_bg") ||
+    el.classList.contains("StoreSalePriceWidgetContainer")
   ) {
     return false;
+  }
+
+  // Если внутри есть дочерние элементы с ценниками, пропускаем родителя (пусть конвертируются дети)
+  if (el.children.length > 0) {
+    const symbols = Object.keys(CURRENCY_MAP);
+    for (let i = 0; i < el.children.length; i++) {
+      const child = el.children[i] as HTMLElement;
+      const childTxt = child.innerText || child.textContent || "";
+      if (symbols.some(sym => childTxt.includes(sym)) && /\d/.test(childTxt)) {
+        return false;
+      }
+    }
   }
 
   // Если элемент содержит лейбл "Цена для вас", мы не должны затирать структуру этого блока
@@ -172,7 +252,9 @@ function detectCurrencyAndValue(text: string): { currency: string | null; value:
   let foundSymbol: string | null = null;
   let foundCurrency: string | null = null;
 
-  for (const symbol of Object.keys(CURRENCY_MAP)) {
+  // Сортируем символы по длине, чтобы составные ("руб.", "грн.", "R$") проверялись первыми
+  const sortedSymbols = Object.keys(CURRENCY_MAP).sort((a, b) => b.length - a.length);
+  for (const symbol of sortedSymbols) {
     if (text.includes(symbol)) {
       foundSymbol = symbol;
       foundCurrency = CURRENCY_MAP[symbol];
@@ -182,9 +264,9 @@ function detectCurrencyAndValue(text: string): { currency: string | null; value:
 
   if (!foundSymbol) {
     const currencyMatch = text.match(/\b([A-Z]{3})\b/);
-    if (currencyMatch) {
+    if (currencyMatch && CURRENCY_MAP[currencyMatch[1]]) {
       foundSymbol = currencyMatch[1];
-      foundCurrency = currencyMatch[1];
+      foundCurrency = CURRENCY_MAP[currencyMatch[1]];
     }
   }
 
@@ -212,14 +294,14 @@ function detectCurrencyAndValue(text: string): { currency: string | null; value:
     }
   } else if (noSpaces.includes(",")) {
     const parts = noSpaces.split(",");
-    if (parts[1].length === 2) {
+    if (parts[1] && parts[1].length === 2) {
       parsedValue = parseFloat(noSpaces.replace(/,/g, "."));
     } else {
       parsedValue = parseFloat(noSpaces.replace(/,/g, ""));
     }
   } else if (noSpaces.includes(".")) {
     const parts = noSpaces.split(".");
-    if (parts[1].length === 2) {
+    if (parts[1] && parts[1].length === 2) {
       parsedValue = parseFloat(noSpaces);
     } else {
       parsedValue = parseFloat(noSpaces.replace(/\./g, ""));
@@ -253,7 +335,7 @@ function formatPrice(value: number, currencyCode: string): string {
   if (["USD", "GBP", "EUR"].includes(currencyCode) && symbol !== currencyCode) {
     return `${symbol}${formattedValue}`;
   } else {
-    return `${formattedValue}${symbol}`; // Без пробела перед символом (например, 1020₽)
+    return `${formattedValue} ${symbol}`;
   }
 }
 
@@ -387,8 +469,8 @@ async function processPricesInDocument(rootNode: Document | ShadowRoot, settings
     ".search_price",
     ".price",
     ".normal_price",
-    "[class*=\"price\" i]",
-    "[class*=\"Price\" i]"
+    "[class*=price i]",
+    "[class*=Price i]"
   ];
 
   const elements: HTMLElement[] = [];
@@ -408,13 +490,12 @@ async function processPricesInDocument(rootNode: Document | ShadowRoot, settings
   // 2. Универсальный поиск конечных текстовых элементов (children.length === 0)
   try {
     const allEls = rootNode.querySelectorAll("span, div, b, strong, a");
+    const symbols = Object.keys(CURRENCY_MAP);
     allEls.forEach((el) => {
       if (el instanceof HTMLElement && el.children.length === 0 && !elements.includes(el)) {
         const txt = el.innerText || el.textContent || "";
-        if (txt.length < 50 && (txt.includes("₸") || txt.includes("руб") || txt.includes("₽") || txt.includes("$") || txt.includes("€") || txt.includes("₺") || txt.includes("₴"))) {
-          if (/\d/.test(txt)) {
-            elements.push(el);
-          }
+        if (txt.length < 50 && symbols.some(s => txt.includes(s)) && /\d/.test(txt)) {
+          elements.push(el);
         }
       }
     });
@@ -563,46 +644,14 @@ let storePollInterval: any = null;
 /**
  * Генерация оптимизированного JS-кода для инжекта на страницу Магазина Steam
  */
-function generateInjectJS(settings: Settings, rate: number): string {
+function generateInjectJS(settings: Settings, rates: { [curr: string]: number }): string {
   return `
     (() => {
       const settings = ${JSON.stringify(settings)};
-      const rate = ${rate};
-      
-      const CURRENCY_MAP = {
-        "₸": "KZT",
-        "₽": "RUB",
-        "руб.": "RUB",
-        "руб": "RUB",
-        "$": "USD",
-        "€": "EUR",
-        "₴": "UAH",
-        "zł": "PLN",
-        "TL": "TRY",
-        "₺": "TRY",
-        "£": "GBP",
-        "₩": "KRW",
-        "¥": "CNY",
-        "円": "JPY",
-        "AMD": "AMD",
-        "GEL": "GEL"
-      };
-      
-      const SYMBOL_MAP = {
-        "KZT": "₸",
-        "RUB": "₽",
-        "USD": "$",
-        "EUR": "€",
-        "UAH": "₴",
-        "TRY": "₺",
-        "PLN": "zł",
-        "GBP": "£",
-        "KRW": "₩",
-        "CNY": "¥",
-        "JPY": "円",
-        "AMD": "драм",
-        "GEL": "₾"
-      };
+      const rates = ${JSON.stringify(rates)};
+      const CURRENCY_MAP = ${JSON.stringify(CURRENCY_MAP)};
+      const SYMBOL_MAP = ${JSON.stringify(SYMBOL_MAP)};
+      const symbols = Object.keys(CURRENCY_MAP);
       
       // Внедрение точечных CSS-стилей от пользователя на страницу Магазина Steam
       if (!document.getElementById("currency-converter-styles")) {
@@ -668,7 +717,8 @@ function generateInjectJS(settings: Settings, rate: number): string {
         if (
           el.classList.contains("discount_prices") || 
           el.classList.contains("discount_block") || 
-          el.classList.contains("game_purchase_action_bg")
+          el.classList.contains("game_purchase_action_bg") ||
+          el.classList.contains("StoreSalePriceWidgetContainer")
         ) {
           return false;
         }
@@ -681,13 +731,25 @@ function generateInjectJS(settings: Settings, rate: number): string {
           return false;
         }
 
+        // Если внутри есть дочерние элементы с ценниками, пропускаем родителя (пусть конвертируются дети)
+        if (el.children.length > 0) {
+          for (let i = 0; i < el.children.length; i++) {
+            const child = el.children[i];
+            const childTxt = child.innerText || child.textContent || "";
+            if (symbols.some(s => childTxt.includes(s)) && /\\d/.test(childTxt)) {
+              return false;
+            }
+          }
+        }
+
         return true;
       }
       
       function detectCurrencyAndValue(text) {
         let foundSymbol = null;
         let foundCurrency = null;
-        for (const symbol of Object.keys(CURRENCY_MAP)) {
+        const sortedSymbols = symbols.slice().sort((a, b) => b.length - a.length);
+        for (const symbol of sortedSymbols) {
           if (text.includes(symbol)) {
             foundSymbol = symbol;
             foundCurrency = CURRENCY_MAP[symbol];
@@ -697,9 +759,9 @@ function generateInjectJS(settings: Settings, rate: number): string {
         
         if (!foundSymbol) {
           const currencyMatch = text.match(/\\b([A-Z]{3})\\b/);
-          if (currencyMatch) {
+          if (currencyMatch && CURRENCY_MAP[currencyMatch[1]]) {
             foundSymbol = currencyMatch[1];
-            foundCurrency = currencyMatch[1];
+            foundCurrency = CURRENCY_MAP[currencyMatch[1]];
           }
         }
         
@@ -723,14 +785,14 @@ function generateInjectJS(settings: Settings, rate: number): string {
           }
         } else if (noSpaces.includes(",")) {
           const parts = noSpaces.split(",");
-          if (parts[1].length === 2) {
+          if (parts[1] && parts[1].length === 2) {
             parsedValue = parseFloat(noSpaces.replace(/,/g, "."));
           } else {
             parsedValue = parseFloat(noSpaces.replace(/,/g, ""));
           }
         } else if (noSpaces.includes(".")) {
           const parts = noSpaces.split(".");
-          if (parts[1].length === 2) {
+          if (parts[1] && parts[1].length === 2) {
             parsedValue = parseFloat(noSpaces);
           } else {
             parsedValue = parseFloat(noSpaces.replace(/\\./g, ""));
@@ -756,7 +818,7 @@ function generateInjectJS(settings: Settings, rate: number): string {
         if (["USD", "GBP", "EUR"].includes(currencyCode) && symbol !== currencyCode) {
           return symbol + formattedValue;
         } else {
-          return formattedValue + symbol;
+          return formattedValue + " " + symbol;
         }
       }
       
@@ -767,8 +829,8 @@ function generateInjectJS(settings: Settings, rate: number): string {
         ".search_price",
         ".price",
         ".normal_price",
-        "[class*=\\"price\\" i]",
-        "[class*=\\"Price\\" i]"
+        "[class*=price i]",
+        "[class*=Price i]"
       ];
       
       const elements = [];
@@ -788,10 +850,8 @@ function generateInjectJS(settings: Settings, rate: number): string {
         allEls.forEach((el) => {
           if (el instanceof HTMLElement && el.children.length === 0 && !elements.includes(el)) {
             const txt = el.innerText || el.textContent || "";
-            if (txt.length < 50 && (txt.includes("₸") || txt.includes("руб") || txt.includes("₽") || txt.includes("$") || txt.includes("€") || txt.includes("₺") || txt.includes("₴"))) {
-              if (/\\d/.test(txt)) {
-                elements.push(el);
-              }
+            if (txt.length < 50 && symbols.some(s => txt.includes(s)) && /\\d/.test(txt)) {
+              elements.push(el);
             }
           }
         });
@@ -800,9 +860,6 @@ function generateInjectJS(settings: Settings, rate: number): string {
       elements.forEach((el) => {
         if (!isValidPriceElement(el)) return;
 
-        const settingsHash = settings.target + "-" + settings.format + "-" + settings.placement + "-" + rate + "-" + settings.original_font_size + "-" + settings.converted_font_size;
-        if (el.getAttribute("data-settings-hash") === settingsHash) return;
-        
         let originalText = el.getAttribute("data-original-text");
         if (originalText) {
           // Восстанавливаем чистый оригинальный текст
@@ -839,6 +896,15 @@ function generateInjectJS(settings: Settings, rate: number): string {
           el.removeAttribute("data-settings-hash");
           return;
         }
+
+        let rate = rates[srcCurrency];
+        if (!rate && settings.mode === "manual") {
+          rate = settings.manual_rate;
+        }
+        if (!rate) return;
+
+        const settingsHash = settings.target + "-" + settings.format + "-" + settings.placement + "-" + rate.toFixed(4) + "-" + settings.original_font_size + "-" + settings.converted_font_size;
+        if (el.getAttribute("data-settings-hash") === settingsHash) return;
         
         const convertedValue = srcValue * rate;
         const convertedText = formatPrice(convertedValue, settings.target);
@@ -867,24 +933,13 @@ function generateInjectJS(settings: Settings, rate: number): string {
 async function sendInjection(settings: Settings) {
   if (!activeWebSocket || activeWebSocket.readyState !== WebSocket.OPEN) return;
 
-  // Рассчитываем курс
-  let rate = 1.0;
+  let rates = await updateRatesForTarget(settings.target);
+
   if (settings.mode === "manual") {
-    rate = settings.manual_rate;
-  } else {
-    // В авторежиме получаем курс KZT -> целевая валюта
-    const pair = `KZT_${settings.target}`;
-    if (ratesCache[pair]) {
-      rate = ratesCache[pair];
-    } else {
-      const fetchedRate = await fetchRate("KZT", settings.target);
-      if (fetchedRate !== null) {
-        rate = fetchedRate;
-      }
-    }
+    rates = { ...rates, [settings.source_default || "KZT"]: settings.manual_rate };
   }
 
-  const code = generateInjectJS(settings, rate);
+  const code = generateInjectJS(settings, rates);
   
   try {
     activeWebSocket.send(JSON.stringify({
@@ -1111,8 +1166,11 @@ function Content() {
     { data: "USD", label: "USD ($)" },
     { data: "EUR", label: "EUR (€)" },
     { data: "KZT", label: "KZT (₸)" },
+    { data: "INR", label: "INR (₹)" },
     { data: "TRY", label: "TRY (₺)" },
-    { data: "UAH", label: "UAH (₴)" }
+    { data: "UAH", label: "UAH (₴)" },
+    { data: "GBP", label: "GBP (£)" },
+    { data: "PLN", label: "PLN (zł)" }
   ];
 
   const formatOptions = [
